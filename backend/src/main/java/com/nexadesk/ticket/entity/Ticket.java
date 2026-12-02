@@ -115,6 +115,84 @@ public class Ticket extends BaseEntity {
         this.slaPolicy = slaPolicy;
     }
 
+    public void initializeSlaDeadlines() {
+
+        if (slaPolicy == null) {
+            return;
+        }
+
+        if (getCreatedAt() == null) {
+            throw new IllegalStateException(
+                "Ticket must be persisted before initializing SLA"
+            );
+        }
+
+        if (responseDueAt != null || resolutionDueAt != null) {
+            return;
+        }
+
+        responseDueAt = getCreatedAt().plusMinutes(
+            slaPolicy.getResponseMinutes()
+        );
+
+        resolutionDueAt = getCreatedAt().plusMinutes(
+            slaPolicy.getResolutionMinutes()
+        );
+    }
+
+    public void recordFirstResponse(LocalDateTime respondedAt) {
+
+        Objects.requireNonNull(respondedAt);
+
+        if (firstResponseAt != null) {
+            return;
+        }
+
+        if (getCreatedAt() == null ||
+                respondedAt.isBefore(getCreatedAt())) {
+
+            throw new IllegalArgumentException(
+                "Invalid first response timestamp"
+            );
+        }
+
+        firstResponseAt = respondedAt;
+        refreshSlaBreach(respondedAt);
+    }
+
+    public boolean isSlaBreachedAt(LocalDateTime now) {
+
+        Objects.requireNonNull(now);
+
+        if (slaBreached) {
+            return true;
+        }
+
+        LocalDateTime responseTime =
+            firstResponseAt == null
+                ? now
+                : firstResponseAt;
+
+        LocalDateTime resolutionTime =
+            resolvedAt == null
+                ? now
+                : resolvedAt;
+
+        boolean responseMissed =
+            responseDueAt != null &&
+            responseTime.isAfter(responseDueAt);
+
+        boolean resolutionMissed =
+            resolutionDueAt != null &&
+            resolutionTime.isAfter(resolutionDueAt);
+
+        return responseMissed || resolutionMissed;
+    }
+
+    public void refreshSlaBreach(LocalDateTime now) {
+        slaBreached = isSlaBreachedAt(now);
+    }
+
     public void updateDetails(
             String title,
             String description) {
